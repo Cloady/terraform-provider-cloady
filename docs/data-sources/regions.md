@@ -34,6 +34,7 @@ Read-Only:
 
 - `code` (String) Region code.
 - `country` (String) Country.
+- `free_eligible` (String) What a new app here gives an account without the free tier: `none`, `trial` (a free month) or `tier` (the free tier).
 - `id` (String) Region ID to pass to app resources.
 - `ipv4` (String) Public IPv4 address, when available.
 - `ipv6` (String) Public IPv6 address, when available.
