@@ -68,7 +68,7 @@ data "cloady_regions" "test" {}
 		}
 		return nil
 	}, Steps: []resource.TestStep{
-		{Config: config("Demo"), Check: resource.ComposeAggregateTestCheckFunc(resource.TestCheckResourceAttr("cloady_workspace.test", "id", "demo"), resource.TestCheckResourceAttr("cloady_workspace.test", "hues.0", "6"), resource.TestCheckResourceAttr("cloady_workspace.test", "hues.1", "211"), resource.TestCheckResourceAttr("data.cloady_workspace.test", "name", "Demo"), resource.TestCheckResourceAttr("data.cloady_regions.test", "regions.0.id", "eu1"), resource.TestCheckResourceAttr("data.cloady_regions.test", "regions.0.free_eligible", "trial"))},
+		{Config: config("Demo"), Check: resource.ComposeAggregateTestCheckFunc(resource.TestCheckResourceAttr("cloady_workspace.test", "id", "demo"), resource.TestCheckResourceAttr("cloady_workspace.test", "hues.0", "6"), resource.TestCheckResourceAttr("cloady_workspace.test", "hues.1", "211"), resource.TestCheckResourceAttr("data.cloady_workspace.test", "name", "Demo"), resource.TestCheckResourceAttr("data.cloady_regions.test", "regions.0.id", "eu1"), resource.TestCheckResourceAttr("data.cloady_regions.test", "regions.0.plan", "trial"))},
 		{ResourceName: "cloady_workspace.test", ImportState: true, ImportStateVerify: true},
 		{Config: config("Renamed"), Check: resource.TestCheckResourceAttr("cloady_workspace.test", "name", "Renamed")},
 		{PreConfig: func() { mock.mu.Lock(); mock.workspace["name"] = "Drift"; mock.mu.Unlock() }, Config: config("Renamed"), Check: resource.TestCheckResourceAttr("cloady_workspace.test", "name", "Renamed")},
@@ -185,7 +185,7 @@ func newMockAPI(t *testing.T) *mockAPI {
 		}
 		switch r.URL.Path {
 		case "/api/regions":
-			write(map[string]any{"regions": []any{map[string]any{"id": "eu1", "code": "eu1", "country": "DE", "status": "available", "freeEligible": "trial", "ipv4": "192.0.2.1", "ipv6": nil}}})
+			write(map[string]any{"regions": []any{map[string]any{"id": "eu1", "code": "eu1", "country": "DE", "status": "available", "plan": "trial", "ipv4": "192.0.2.1", "ipv6": nil}}})
 		case "/api/workspaces":
 			if r.Method != "POST" {
 				t.Errorf("unexpected %s", r.Method)
@@ -195,7 +195,7 @@ func newMockAPI(t *testing.T) *mockAPI {
 			if _, sent := body["tier"]; sent {
 				t.Error("workspace create must not send a billing tier")
 			}
-			m.workspace = map[string]any{"slug": body["slug"], "name": body["name"], "hues": body["hues"], "services": []any{}}
+			m.workspace = map[string]any{"slug": body["slug"], "name": body["name"], "hues": body["hues"], "plan": "paid", "planEndsAt": nil, "services": []any{}}
 			w.WriteHeader(201)
 			write(map[string]any{"workspace": m.workspace})
 		case "/api/workspaces/demo":

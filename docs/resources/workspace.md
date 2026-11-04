@@ -34,6 +34,8 @@ resource "cloady_workspace" "acme" {
 ### Read-Only
 
 - `id` (String) Workspace slug, used as the import ID.
+- `plan` (String) What the workspace pays: `free` (the free tier, with monthly limits), `trial` (a free month) or `paid`. An account has at most one free or trial workspace, which has no other members. It is set when the workspace's first app deploys, and upgrading to `paid` happens in the dashboard.
+- `plan_ends_at` (String) When a trial ends (RFC 3339), or null for any other plan. After it the workspace's apps stop until it is upgraded to `paid`.
 
 ## Import
 

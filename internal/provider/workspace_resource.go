@@ -23,16 +23,24 @@ import (
 
 type workspaceResource struct{ client *client.Client }
 type workspaceModel struct {
-	ID   types.String `tfsdk:"id"`
-	Slug types.String `tfsdk:"slug"`
-	Name types.String `tfsdk:"name"`
-	Hues types.List   `tfsdk:"hues"`
+	ID         types.String `tfsdk:"id"`
+	Slug       types.String `tfsdk:"slug"`
+	Name       types.String `tfsdk:"name"`
+	Hues       types.List   `tfsdk:"hues"`
+	Plan       types.String `tfsdk:"plan"`
+	PlanEndsAt types.String `tfsdk:"plan_ends_at"`
 }
 type workspaceAPI struct {
-	Slug string  `json:"slug"`
-	Name string  `json:"name"`
-	Hues []int64 `json:"hues"`
+	Slug       string  `json:"slug"`
+	Name       string  `json:"name"`
+	Hues       []int64 `json:"hues"`
+	Plan       string  `json:"plan"`
+	PlanEndsAt *string `json:"planEndsAt"`
 }
+
+const planDescription = "What the workspace pays: `free` (the free tier, with monthly limits), `trial` (a free month) or `paid`. An account has at most one free or trial workspace, which has no other members. It is set when the workspace's first app deploys, and upgrading to `paid` happens in the dashboard."
+const planEndsDescription = "When a trial ends (RFC 3339), or null for any other plan. After it the workspace's apps stop until it is upgraded to `paid`."
+
 type workspaceResponse struct {
 	Workspace workspaceAPI `json:"workspace"`
 }
@@ -56,10 +64,12 @@ func (r *workspaceResource) Metadata(_ context.Context, req resource.MetadataReq
 }
 func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{Description: "A Cloady workspace. Creating one is free; what it pays follows what its applications declare, and nothing is charged while they fit the free allowance. Deletion removes its applications and data.", Attributes: map[string]schema.Attribute{
-		"id":   schema.StringAttribute{Computed: true, Description: "Workspace slug, used as the import ID.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-		"slug": schema.StringAttribute{Required: true, Description: "Unique workspace slug. Changing it replaces the workspace.", Validators: []validator.String{stringvalidator.LengthBetween(1, 40), stringvalidator.RegexMatches(regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`), "must contain lowercase letters, digits and hyphens")}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-		"name": schema.StringAttribute{Required: true, Description: "Display name (1–60 characters; no surrounding whitespace).", Validators: []validator.String{stringvalidator.LengthBetween(1, 60), stringvalidator.RegexMatches(regexp.MustCompile(`^\S(?:[\s\S]*\S)?$`), "must not have surrounding whitespace")}},
-		"hues": schema.ListAttribute{Optional: true, Computed: true, ElementType: types.Int64Type, Description: "Two brand hue angles, from 0 to 359. Derived from the workspace name when omitted, matching the dashboard, and then held steady across renames.", PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()}, Validators: []validator.List{listvalidator.SizeBetween(2, 2), listvalidator.ValueInt64sAre(int64validator.Between(0, 359))}},
+		"id":           schema.StringAttribute{Computed: true, Description: "Workspace slug, used as the import ID.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+		"slug":         schema.StringAttribute{Required: true, Description: "Unique workspace slug. Changing it replaces the workspace.", Validators: []validator.String{stringvalidator.LengthBetween(1, 40), stringvalidator.RegexMatches(regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`), "must contain lowercase letters, digits and hyphens")}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+		"name":         schema.StringAttribute{Required: true, Description: "Display name (1–60 characters; no surrounding whitespace).", Validators: []validator.String{stringvalidator.LengthBetween(1, 60), stringvalidator.RegexMatches(regexp.MustCompile(`^\S(?:[\s\S]*\S)?$`), "must not have surrounding whitespace")}},
+		"hues":         schema.ListAttribute{Optional: true, Computed: true, ElementType: types.Int64Type, Description: "Two brand hue angles, from 0 to 359. Derived from the workspace name when omitted, matching the dashboard, and then held steady across renames.", PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()}, Validators: []validator.List{listvalidator.SizeBetween(2, 2), listvalidator.ValueInt64sAre(int64validator.Between(0, 359))}},
+		"plan":         schema.StringAttribute{Computed: true, Description: planDescription},
+		"plan_ends_at": schema.StringAttribute{Computed: true, Description: planEndsDescription},
 	}}
 }
 func (r *workspaceResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -77,6 +87,8 @@ func (m *workspaceModel) setAPI(ctx context.Context, w workspaceAPI) {
 	m.Slug = types.StringValue(w.Slug)
 	m.Name = types.StringValue(w.Name)
 	m.Hues, _ = types.ListValueFrom(ctx, types.Int64Type, w.Hues)
+	m.Plan = types.StringValue(w.Plan)
+	m.PlanEndsAt = types.StringPointerValue(w.PlanEndsAt)
 }
 func resolveHues(ctx context.Context, data workspaceModel) ([]int64, diag.Diagnostics) {
 	if data.Hues.IsNull() || data.Hues.IsUnknown() {
