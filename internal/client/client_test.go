@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,6 +22,8 @@ func TestDo(t *testing.T) {
 		{"deploy error", 409, `{"error":"pool full","code":"insufficient_pool"}`, "pool full"},
 		{"non JSON error", 502, `<html>private diagnostic</html>`, "request was rejected"},
 		{"token redacted", 403, `{"error":"secret-token denied"}`, "[REDACTED] denied"},
+		{"payment required", 402, `{"error":{"code":"payment_required","message":"add a card","details":{"confirm":"1.code"}}}`, "add a card"},
+		{"details list", 400, `{"error":{"code":"bad_body","message":"Invalid body","details":[{"path":["name"]}]}}`, "Invalid body"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -53,6 +56,36 @@ func TestDo(t *testing.T) {
 		})
 	}
 }
+func TestConfirmation(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		if body, _ := io.ReadAll(r.Body); string(body) != `{"enabled":true}` {
+			t.Errorf("unexpected body %q", body)
+		}
+		if r.URL.Query().Get("confirm") != "1.code" {
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = w.Write([]byte(`{"error":{"code":"confirmation_required","message":"costs money","details":{"action":"Start this workspace's subscription at $5.00 a month","confirm":"1.code"}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"enabled":true}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "secret-token", "test", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Do(context.Background(), "PATCH", AppPath("ws", "app", "production", "usw1", "/backups"), map[string]bool{"enabled": true}, &out); err != nil || !out.Enabled {
+		t.Fatalf("err %v, out %+v", err, out)
+	}
+	if len(queries) != 2 || queries[1] != "env=production&region=usw1&confirm=1.code" {
+		t.Fatalf("unexpected requests %v", queries)
+	}
+}
+
 func TestRedirectIsNotFollowed(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("redirect followed with credentials") }))
 	defer target.Close()

@@ -42,6 +42,7 @@ type APIError struct {
 	StatusCode int
 	Code       string
 	Message    string
+	confirm    string
 }
 
 func (e *APIError) Error() string {
@@ -52,9 +53,24 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
-// Do never retries mutations: the API has no idempotency-key contract. Context
+// Do never retries a failed mutation: the API has no idempotency-key contract. A paid
+// change answered with confirmation_required changed nothing, so it is sent once more
+// with its code, because terraform apply is where the user approved it. Context
 // cancellation and the configured timeout bound all calls. Bodies are never logged.
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
+	err := c.do(ctx, method, path, body, out)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.confirm == "" {
+		return err
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return c.do(ctx, method, path+sep+url.Values{"confirm": {apiErr.confirm}}.Encode(), body, out)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	if !strings.HasPrefix(path, "/api/") {
 		return errors.New("API path must start with /api/")
 	}
@@ -96,12 +112,19 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		}
 		if json.Unmarshal(raw, &envelope) == nil {
 			var nested struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
+				Code    string          `json:"code"`
+				Message string          `json:"message"`
+				Details json.RawMessage `json:"details"`
 			}
 			var message string
 			if json.Unmarshal(envelope.Error, &nested) == nil && nested.Message != "" {
 				apiErr.Code, apiErr.Message = nested.Code, nested.Message
+				var details struct {
+					Confirm string `json:"confirm"`
+				}
+				if res.StatusCode == http.StatusPaymentRequired && nested.Code == "confirmation_required" && json.Unmarshal(nested.Details, &details) == nil {
+					apiErr.confirm = details.Confirm
+				}
 			} else if json.Unmarshal(envelope.Error, &message) == nil && message != "" {
 				apiErr.Code, apiErr.Message = envelope.Code, message
 			}
