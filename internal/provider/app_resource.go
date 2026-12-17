@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/Cloady/terraform-provider-cloady/internal/client"
@@ -119,19 +118,19 @@ func (r *appResource) Metadata(_ context.Context, req resource.MetadataRequest, 
 func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Git source identity, region, environment, and workspace changes replace the application.",
+		Description: "Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Changing the Git repository, branch or subdirectory redeploys the application in place, keeping its address, variables and volumes; region, environment, workspace and source type changes replace the application.",
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Computed: true, Description: "Import identifier: workspace/app/environment/region."},
-			"workspace":   schema.StringAttribute{Required: true, Description: "Workspace slug.", PlanModifiers: replace, Validators: []validator.String{stringvalidator.RegexMatches(regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`), "must be a workspace slug")}},
+			"workspace":   schema.StringAttribute{Required: true, Description: "Workspace slug.", PlanModifiers: replace, Validators: []validator.String{stringvalidator.LengthBetween(1, 40), stringvalidator.RegexMatches(slugPattern, "must be a workspace slug")}},
 			"name":        schema.StringAttribute{Required: true, Description: "Application display name. Changing it preserves the application slug."},
-			"slug":        schema.StringAttribute{Optional: true, Computed: true, Description: "Application slug. Generated from name when omitted. Changing a configured slug replaces the application.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()}, Validators: []validator.String{stringvalidator.RegexMatches(regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`), "must be a lowercase slug of at most 24 characters")}},
+			"slug":        schema.StringAttribute{Optional: true, Computed: true, Description: "Application slug. Generated from name when omitted. Changing a configured slug replaces the application.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()}, Validators: []validator.String{stringvalidator.LengthBetween(1, 24), stringvalidator.RegexMatches(slugPattern, "must be a lowercase slug of at most 24 characters that starts and ends with a letter or digit")}},
 			"environment": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("production"), Description: "Application environment: production, preview, or development.", PlanModifiers: replace, Validators: []validator.String{stringvalidator.OneOf("production", "preview", "development")}},
 			"region":      schema.StringAttribute{Required: true, Description: "Deployment region ID.", PlanModifiers: replace},
 			"catalog":     schema.StringAttribute{Optional: true, Description: "Catalog application name, such as postgres. Set exactly one of catalog or git.", PlanModifiers: replace},
 			"git": schema.SingleNestedAttribute{Optional: true, Description: "Git source. Set exactly one of git or catalog.", Attributes: map[string]schema.Attribute{
-				"repository_url": schema.StringAttribute{Required: true, Description: "Repository URL, including its scheme, or git@ SSH address.", PlanModifiers: replace},
+				"repository_url": schema.StringAttribute{Required: true, Description: "Repository URL, including its scheme, or git@ SSH address. Changing it redeploys the application from the new repository in place."},
 				"branch":         schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("main"), Description: "Git branch to deploy. Defaults to main, matching Cloady deployment behavior.", Validators: []validator.String{stringvalidator.LengthAtLeast(1)}},
-				"subdirectory":   schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString(""), Description: "Repository subdirectory without leading or trailing slashes.", PlanModifiers: replace},
+				"subdirectory":   schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString(""), Description: "Repository subdirectory without leading or trailing slashes. Changing it redeploys the application in place."},
 			}},
 			"profiles":               schema.SetAttribute{Optional: true, Computed: true, ElementType: types.StringType, PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown(), setplanmodifier.RequiresReplace()}, Description: "Compose profiles to run, for templates that offer variants such as a choice of desktop. Defaults to the template's own choice. Changing it replaces the application."},
 			"auto_update":            schema.BoolAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}, Description: "Keep the application current with its source. A Git application deploys every push to its branch; a catalog application installs new versions of its template, checked hourly, skipping any update that would change its price. Defaults to true for Git applications outside development and false for catalog applications."},
@@ -336,7 +335,8 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	pending, diags := req.Private.GetKey(ctx, "deployment_pending")
 	resp.Diagnostics.Append(diags...)
 	valuesChanged := !data.Values.Equal(previous.Values)
-	branchChanged := source.Type == "git" && source.Branch != oldSource.Branch
+	repoChanged := source.Type == "git" && (source.RepositoryURL != oldSource.RepositoryURL || source.Subdirectory != oldSource.Subdirectory)
+	branchChanged := source.Type == "git" && (repoChanged || source.Branch != oldSource.Branch)
 	deploy := valuesChanged || branchChanged || len(pending) > 0
 	if deploy {
 		resp.Diagnostics.Append(resp.Private.SetKey(ctx, "deployment_pending", []byte("true"))...)
@@ -360,7 +360,9 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	}
 	// Sending the slug pins it, so a rename preserves Terraform's address.
 	body := map[string]any{"name": data.Name.ValueString(), "slug": previous.Slug.ValueString()}
-	if branchChanged {
+	if repoChanged {
+		body["source"] = map[string]any{"type": "git", "repoUrl": source.RepositoryURL, "branch": source.Branch, "subdir": source.Subdirectory}
+	} else if branchChanged {
 		body["branch"] = source.Branch
 	}
 	if !data.AutoUpdate.IsNull() && !data.AutoUpdate.IsUnknown() && !data.AutoUpdate.Equal(previous.AutoUpdate) {
@@ -383,7 +385,7 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 		}
 		resp.Diagnostics.Append(data.refresh(ctx, result.App)...)
 	}
-	// A branch PATCH already deploys using the values synchronized above.
+	// A branch or repository PATCH already deploys using the values synchronized above.
 	if deploy && !branchChanged {
 		if err := r.client.Do(ctx, http.MethodPost, data.apiPath("/redeploy"), nil, &result); err != nil {
 			resp.Diagnostics.AddError("Application values saved but deployment failed", err.Error())

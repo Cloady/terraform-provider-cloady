@@ -16,7 +16,7 @@ func TestDomainLifecycleClearsRedirect(t *testing.T) {
 	ctx := context.Background()
 	target := "www.example.com"
 	port := int64(8080)
-	row := domainRow{ID: testChildUUID, Host: "api.example.com", RedirectTo: &target, Port: &port}
+	row := domainRow{ID: testChildUUID, Host: "api.example.com", RedirectTo: &target, Port: &port, Verified: true, Zone: "example.com"}
 	r := &domainResource{client: childTestClient(t, func(w http.ResponseWriter, req *http.Request) {
 		assertChildScope(t, req)
 		switch req.Method {
@@ -67,6 +67,9 @@ func TestDomainLifecycleClearsRedirect(t *testing.T) {
 	}
 	if model.DomainID.ValueString() != testChildUUID {
 		t.Fatal("domain ID was not saved")
+	}
+	if !model.Verified.ValueBool() || model.Zone.ValueString() != "example.com" {
+		t.Fatalf("ownership was not read: verified %v, zone %q", model.Verified, model.Zone.ValueString())
 	}
 	model.RedirectTo = types.StringNull()
 	planned := childTestState(t, r, &model)

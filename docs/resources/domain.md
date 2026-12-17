@@ -43,6 +43,8 @@ resource "cloady_domain" "api" {
 
 - `domain_id` (String) Domain UUID returned by the API.
 - `id` (String) Import identity: workspace/app/environment/region/domain_id.
+- `verified` (Boolean) Whether the workspace has proved it owns the domain: a `_cloady` TXT record, delegation to Cloady's nameservers, or registration through Cloady.
+- `zone` (String) The DNS zone the host belongs to, such as example.com for api.example.com.
 
 ## Import
 

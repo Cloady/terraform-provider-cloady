@@ -3,12 +3,12 @@
 page_title: "cloady_app Resource - cloady"
 subcategory: ""
 description: |-
-  Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Git source identity, region, environment, and workspace changes replace the application.
+  Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Changing the Git repository, branch or subdirectory redeploys the application in place, keeping its address, variables and volumes; region, environment, workspace and source type changes replace the application.
 ---
 
 # cloady_app (Resource)
 
-Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Git source identity, region, environment, and workspace changes replace the application.
+Deploy a Git repository or catalog application. Creation records the application and starts deployment; status reports its observed state. Changing the Git repository, branch or subdirectory redeploys the application in place, keeping its address, variables and volumes; region, environment, workspace and source type changes replace the application.
 
 ## Example Usage
 
@@ -84,12 +84,12 @@ resource "cloady_app" "db" {
 
 Required:
 
-- `repository_url` (String) Repository URL, including its scheme, or git@ SSH address.
+- `repository_url` (String) Repository URL, including its scheme, or git@ SSH address. Changing it redeploys the application from the new repository in place.
 
 Optional:
 
 - `branch` (String) Git branch to deploy. Defaults to main, matching Cloady deployment behavior.
-- `subdirectory` (String) Repository subdirectory without leading or trailing slashes.
+- `subdirectory` (String) Repository subdirectory without leading or trailing slashes. Changing it redeploys the application in place.
 
 ## Import
 

@@ -42,6 +42,8 @@ type domainResourceModel struct {
 	IsPrimary   types.Bool   `tfsdk:"is_primary"`
 	RedirectTo  types.String `tfsdk:"redirect_to"`
 	Port        types.Int64  `tfsdk:"port"`
+	Verified    types.Bool   `tfsdk:"verified"`
+	Zone        types.String `tfsdk:"zone"`
 }
 
 type domainRow struct {
@@ -50,6 +52,8 @@ type domainRow struct {
 	IsPrimary  bool    `json:"isPrimary"`
 	RedirectTo *string `json:"redirectTo"`
 	Port       *int64  `json:"port"`
+	Verified   bool    `json:"verified"`
+	Zone       string  `json:"zone"`
 }
 
 func NewDomainResource() resource.Resource { return &domainResource{} }
@@ -87,6 +91,8 @@ func (r *domainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional: true, MarkdownDescription: "Optional application port (1–65535). Omit to use Cloady's default routing. Changes require replacement.",
 				Validators: []validator.Int64{int64validator.Between(1, 65535)}, PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()},
 			},
+			"verified": schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether the workspace has proved it owns the domain: a `_cloady` TXT record, delegation to Cloady's nameservers, or registration through Cloady."},
+			"zone":     schema.StringAttribute{Computed: true, MarkdownDescription: "The DNS zone the host belongs to, such as example.com for api.example.com."},
 		},
 	}
 }
@@ -197,4 +203,6 @@ func (m *domainResourceModel) setRow(row domainRow) {
 	m.IsPrimary = types.BoolValue(row.IsPrimary)
 	m.RedirectTo = types.StringPointerValue(row.RedirectTo)
 	m.Port = types.Int64PointerValue(row.Port)
+	m.Verified = types.BoolValue(row.Verified)
+	m.Zone = types.StringValue(row.Zone)
 }

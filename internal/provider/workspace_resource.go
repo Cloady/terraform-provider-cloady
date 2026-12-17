@@ -65,7 +65,7 @@ func (r *workspaceResource) Metadata(_ context.Context, req resource.MetadataReq
 func (r *workspaceResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{Description: "A Cloady workspace. Creating one is free; what it pays follows what its applications declare, and nothing is charged while they fit the free allowance. Deletion removes its applications and data.", Attributes: map[string]schema.Attribute{
 		"id":           schema.StringAttribute{Computed: true, Description: "Workspace slug, used as the import ID.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-		"slug":         schema.StringAttribute{Required: true, Description: "Unique workspace slug. Changing it replaces the workspace.", Validators: []validator.String{stringvalidator.LengthBetween(1, 40), stringvalidator.RegexMatches(regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`), "must contain lowercase letters, digits and hyphens")}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+		"slug":         schema.StringAttribute{Required: true, Description: "Unique workspace slug. Changing it replaces the workspace.", Validators: []validator.String{stringvalidator.LengthBetween(1, 40), stringvalidator.RegexMatches(slugPattern, "must contain lowercase letters, digits and hyphens, and start and end with a letter or digit")}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 		"name":         schema.StringAttribute{Required: true, Description: "Display name (1–60 characters; no surrounding whitespace).", Validators: []validator.String{stringvalidator.LengthBetween(1, 60), stringvalidator.RegexMatches(regexp.MustCompile(`^\S(?:[\s\S]*\S)?$`), "must not have surrounding whitespace")}},
 		"hues":         schema.ListAttribute{Optional: true, Computed: true, ElementType: types.Int64Type, Description: "Two brand hue angles, from 0 to 359. Derived from the workspace name when omitted, matching the dashboard, and then held steady across renames.", PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()}, Validators: []validator.List{listvalidator.SizeBetween(2, 2), listvalidator.ValueInt64sAre(int64validator.Between(0, 359))}},
 		"plan":         schema.StringAttribute{Computed: true, Description: planDescription},
@@ -173,7 +173,7 @@ func (r *workspaceResource) Delete(ctx context.Context, req resource.DeleteReque
 	}
 }
 func (r *workspaceResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	if len(req.ID) > 40 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`).MatchString(req.ID) {
+	if len(req.ID) > 40 || !slugPattern.MatchString(req.ID) {
 		resp.Diagnostics.AddError("Invalid import ID", "Expected a workspace slug.")
 		return
 	}

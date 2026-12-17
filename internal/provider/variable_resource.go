@@ -25,6 +25,7 @@ var (
 	_                   resource.ResourceWithConfigure   = &variableResource{}
 	_                   resource.ResourceWithImportState = &variableResource{}
 	childSegmentPattern                                  = regexp.MustCompile(`^[^\s/]+$`)
+	slugPattern                                          = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 )
 
 type variableResource struct{ client *client.Client }

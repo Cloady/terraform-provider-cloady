@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
@@ -87,7 +88,7 @@ func TestAccApp(t *testing.T) {
 	}
 	mock := newMockAPI(t)
 	defer mock.server.Close()
-	config := func(branch string, autoUpdate bool, backups string) string {
+	config := func(repo, branch string, autoUpdate bool, backups string) string {
 		return fmt.Sprintf(`
 provider "cloady" {
   token    = "test-token"
@@ -104,11 +105,11 @@ resource "cloady_app" "api" {
   auto_update = %t
   %s
   git = {
-    repository_url = "https://github.com/acme/api"
+    repository_url = %q
     branch         = %q
   }
 }
-`, mock.server.URL, autoUpdate, backups, branch)
+`, mock.server.URL, autoUpdate, backups, repo, branch)
 	}
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testFactories, CheckDestroy: func(*terraform.State) error {
 		mock.mu.Lock()
@@ -118,7 +119,7 @@ resource "cloady_app" "api" {
 		}
 		return nil
 	}, Steps: []resource.TestStep{
-		{Config: config("main", true, ""), Check: resource.ComposeAggregateTestCheckFunc(
+		{Config: config("https://github.com/acme/api", "main", true, ""), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("cloady_app.api", "id", "demo/api/production/eu1"),
 			resource.TestCheckResourceAttr("cloady_app.api", "slug", "api"),
 			resource.TestCheckResourceAttr("cloady_app.api", "git.branch", "main"),
@@ -131,12 +132,28 @@ resource "cloady_app" "api" {
 			// usable in an output on the very first apply.
 			resource.TestCheckResourceAttr("cloady_app.api", "endpoints.0", "https://api-demo.cloady.io"),
 		)},
-		{Config: config("release", false, "managed_backups = true\n  backup_window   = \"04\""), Check: resource.ComposeAggregateTestCheckFunc(
+		{Config: config("https://github.com/acme/api", "release", false, "managed_backups = true\n  backup_window   = \"04\""), Check: resource.ComposeAggregateTestCheckFunc(
 			resource.TestCheckResourceAttr("cloady_app.api", "git.branch", "release"),
 			resource.TestCheckResourceAttr("cloady_app.api", "auto_update", "false"),
 			resource.TestCheckResourceAttr("cloady_app.api", "managed_backups", "true"),
 			resource.TestCheckResourceAttr("cloady_app.api", "backup_window", "04"),
 		)},
+		{
+			Config:           config("https://github.com/acme/api-v2", "release", false, "managed_backups = true\n  backup_window   = \"04\""),
+			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("cloady_app.api", plancheck.ResourceActionUpdate)}},
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr("cloady_app.api", "git.repository_url", "https://github.com/acme/api-v2"),
+				resource.TestCheckResourceAttr("cloady_app.api", "id", "demo/api/production/eu1"),
+				func(*terraform.State) error {
+					mock.mu.Lock()
+					defer mock.mu.Unlock()
+					if mock.creates != 1 {
+						return fmt.Errorf("a repository change must update the app in place, but it was created %d times", mock.creates)
+					}
+					return nil
+				},
+			),
+		},
 		{ResourceName: "cloady_app.api", ImportState: true, ImportStateId: "demo/api/production/eu1", ImportStateVerify: true},
 	}})
 }
@@ -154,6 +171,7 @@ type mockAPI struct {
 	failDeleteKey    string
 	failRedeploy     bool
 	redeployAttempts int
+	creates          int
 }
 
 func newMockAPI(t *testing.T) *mockAPI {
@@ -265,6 +283,7 @@ func (m *mockAPI) handleApp(t *testing.T, w http.ResponseWriter, r *http.Request
 			}
 		}
 		m.recordDeployment()
+		m.creates++
 		m.app = map[string]any{
 			"slug": "api", "env": body["env"], "name": body["name"], "region": body["region"],
 			"status": "deploying", "type": "shared", "source": source, "scale": body["scale"],
@@ -315,6 +334,17 @@ func (m *mockAPI) handleApp(t *testing.T, w http.ResponseWriter, r *http.Request
 				m.recordDeployment()
 			}
 			source["branch"] = branch
+		}
+		if next, ok := body["source"].(map[string]any); ok && source != nil {
+			for _, key := range []string{"repoUrl", "branch", "subdir"} {
+				if source[key] != next[key] {
+					m.recordDeployment()
+					break
+				}
+			}
+			for _, key := range []string{"repoUrl", "branch", "subdir"} {
+				source[key] = next[key]
+			}
 		}
 		if autoUpdate, ok := body["autoUpdate"]; ok && source != nil {
 			source["autoUpdate"] = autoUpdate
