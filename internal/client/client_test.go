@@ -20,7 +20,8 @@ func TestDo(t *testing.T) {
 	}{
 		{"nested error", 404, `{"error":{"code":"not_found","message":"gone"}}`, "gone"},
 		{"deploy error", 409, `{"error":"pool full","code":"insufficient_pool"}`, "pool full"},
-		{"non JSON error", 502, `<html>private diagnostic</html>`, "request was rejected"},
+		{"non JSON error", 502, `<html>private diagnostic</html>`, "Cloady didn't answer"},
+		{"rejected by a proxy", 403, `<html>private diagnostic</html>`, "request was rejected"},
 		{"token redacted", 403, `{"error":"secret-token denied"}`, "[REDACTED] denied"},
 		{"payment required", 402, `{"error":{"code":"payment_required","message":"add a card","details":{"confirm":"1.code"}}}`, "add a card"},
 		{"details list", 400, `{"error":{"code":"bad_body","message":"Invalid body","details":[{"path":["name"]}]}}`, "Invalid body"},

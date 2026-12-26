@@ -316,8 +316,8 @@ func (m *mockAPI) handleApp(t *testing.T, w http.ResponseWriter, r *http.Request
 		m.redeployAttempts++
 		if m.failRedeploy {
 			m.failRedeploy = false
-			w.WriteHeader(502)
-			write(map[string]string{"error": "deployment unavailable"})
+			w.WriteHeader(503)
+			write(map[string]any{"error": map[string]string{"code": "reconcile_failed", "message": "deployment unavailable"}})
 			return
 		}
 		m.recordDeployment()

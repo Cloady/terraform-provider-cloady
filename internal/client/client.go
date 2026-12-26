@@ -106,6 +106,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		apiErr := &APIError{StatusCode: res.StatusCode, Code: http.StatusText(res.StatusCode), Message: "request was rejected"}
+		if res.StatusCode >= 500 {
+			apiErr.Message = "Cloady didn't answer; if this was a change, check whether it went through before applying again"
+		}
 		var envelope struct {
 			Error json.RawMessage `json:"error"`
 			Code  string          `json:"code"`
